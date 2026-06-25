@@ -450,12 +450,7 @@
         <input id="inp-user" type="text" maxlength="30" placeholder="pseudo" />
         <span class="sep">@</span>
         <select id="inp-domain" onchange="applyAddress()">
-          <option value="guerrillamail.com">guerrillamail.com</option>
-          <option value="grr.la">grr.la</option>
-          <option value="guerrillamail.info">guerrillamail.info</option>
-          <option value="guerrillamail.biz">guerrillamail.biz</option>
-          <option value="guerrillamail.de">guerrillamail.de</option>
-          <option value="spam4.me">spam4.me</option>
+          <option value="">Chargement…</option>
         </select>
       </div>
       <button class="btn-primary" onclick="applyAddress()">Utiliser</button>
@@ -505,29 +500,33 @@
 </div>
 
 <script>
-const GM = 'https://api.guerrillamail.com/ajax.php';
-let sidToken = null, currentAddr = '', currentUser = '';
-let emails = [], selectedId = null, pollTimer = null, seqNum = 0;
+const API = 'https://api.mail.tm';
+let token = null, accountId = null, password = '';
+let currentAddr = '', currentUser = '';
+let emails = [], selectedId = null, pollTimer = null;
 
 // ── Init ──────────────────────────────────────────────────
 async function init() {
+  // Charger les domaines disponibles
+  try {
+    const d = await apiFetch('/domains');
+    const domains = Array.isArray(d) ? d : (d?.['hydra:member'] ?? []);
+    const sel = document.getElementById('inp-domain');
+    sel.innerHTML = domains.map(d => `<option value="${d.domain}">${d.domain}</option>`).join('');
+  } catch {}
+
   const saved = loadSaved();
   if (saved) {
-    sidToken = saved.sidToken;
-    currentUser = saved.user;
-    const domain = saved.address.split('@')[1];
+    currentAddr = saved.address; password = saved.password; currentUser = saved.user;
+    const domain = currentAddr.split('@')[1];
     document.getElementById('inp-user').value = currentUser;
-    document.getElementById('inp-domain').value = domain;
-    // Verify session
+    try { document.getElementById('inp-domain').value = domain; } catch {}
     try {
-      const res = await gm({ f: 'get_email_address', site: 'guerrillamail.com' });
-      if (res.email_addr === saved.address) {
-        currentAddr = saved.address;
-        startPoll(); return;
-      }
+      const r = await apiFetch('/token', 'POST', { address: currentAddr, password });
+      token = r.token; accountId = r.id;
+      startPoll(); return;
     } catch {}
   }
-  // Fresh random address
   await randomAddress();
 }
 
@@ -544,16 +543,17 @@ async function applyAddress() {
   document.getElementById('inp-user').value = user;
 
   clearInterval(pollTimer);
-  emails = []; selectedId = null; seqNum = 0;
+  emails = []; selectedId = null;
   showDetailEmpty(); renderList();
 
+  password = randStr(20);
+  const address = `${user}@${domain}`;
+
   try {
-    const res1 = await gm({ f: 'get_email_address', site: domain });
-    sidToken = res1.sid_token;
-    const res2 = await gm({ f: 'set_email_user', email_user: user, lang: 'fr', site: domain });
-    sidToken = res2.sid_token || sidToken;
-    currentAddr = res2.email_addr;
-    currentUser = user;
+    await apiFetch('/accounts', 'POST', { address, password });
+    const r = await apiFetch('/token', 'POST', { address, password });
+    token = r.token; accountId = r.id;
+    currentAddr = address; currentUser = user;
     saveAccount();
     startPoll();
   } catch (e) { toast('Erreur : ' + e.message); }
@@ -561,21 +561,23 @@ async function applyAddress() {
 
 // ── Mails ─────────────────────────────────────────────────
 async function fetchMails() {
-  if (!sidToken) return;
+  if (!token) return;
   try {
-    const res = await gm({ f: 'check_email', seq: seqNum });
-    if (res.list?.length) {
-      for (const m of res.list) {
-        if (!emails.find(e => e.mail_id === m.mail_id)) {
-          emails.unshift(m);
-          checkEasterEgg(m);
-        }
+    const r = await apiFetch('/messages?page=1');
+    const list = Array.isArray(r) ? r : (r?.['hydra:member'] ?? []);
+    for (const m of list) {
+      if (!emails.find(e => e.id === m.id)) {
+        emails.unshift(m);
+        checkEasterEgg({ mail_from: m.from?.address });
       }
-      seqNum = res.count || seqNum;
     }
     renderList();
     document.getElementById('status-bar').textContent = 'Actualisé à ' + new Date().toLocaleTimeString('fr-FR');
-  } catch {}
+  } catch (e) {
+    if (e.message?.includes('401')) {
+      try { const r = await apiFetch('/token', 'POST', { address: currentAddr, password }); token = r.token; } catch {}
+    }
+  }
 }
 
 function renderList() {
@@ -587,25 +589,25 @@ function renderList() {
   }
   badge.style.display = ''; badge.textContent = emails.length;
   list.innerHTML = emails.map(m => `
-    <div class="mail-item ${m.mail_id === selectedId ? 'active' : ''} ${m.mail_read === '0' ? 'unread' : ''}"
-         onclick="openMail('${m.mail_id}')">
-      <div class="from">${esc(m.mail_from || '—')}</div>
-      <div class="subject">${esc(m.mail_subject || '(sans objet)')}</div>
-      <div class="date">${new Date(m.mail_timestamp * 1000).toLocaleString('fr-FR')}</div>
+    <div class="mail-item ${m.id === selectedId ? 'active' : ''} ${m.seen ? '' : 'unread'}"
+         onclick="openMail('${m.id}')">
+      <div class="from">${esc(m.from?.address || '—')}</div>
+      <div class="subject">${esc(m.subject || '(sans objet)')}</div>
+      <div class="date">${new Date(m.createdAt).toLocaleString('fr-FR')}</div>
     </div>`).join('');
 }
 
 async function openMail(id) {
   selectedId = id; renderList();
-  const res = await gm({ f: 'fetch_email', email_id: id });
+  const m = await apiFetch(`/messages/${id}`);
   document.getElementById('detail-empty').style.display = 'none';
   const inner = document.getElementById('detail-inner');
   inner.style.display = 'flex'; inner.style.flexDirection = 'column';
-  document.getElementById('d-subject').textContent = res.mail_subject || '(sans objet)';
-  document.getElementById('d-from').textContent = res.mail_from || '—';
-  document.getElementById('d-date').textContent = new Date(res.mail_timestamp * 1000).toLocaleString('fr-FR');
+  document.getElementById('d-subject').textContent = m.subject || '(sans objet)';
+  document.getElementById('d-from').textContent = m.from?.address || '—';
+  document.getElementById('d-date').textContent = new Date(m.createdAt).toLocaleString('fr-FR');
   const body = document.getElementById('detail-body');
-  const html = res.mail_body || '';
+  const html = Array.isArray(m.html) ? m.html.join('') : (m.html || '');
   if (html.trim()) {
     const iframe = document.createElement('iframe');
     iframe.sandbox = 'allow-same-origin';
@@ -613,16 +615,16 @@ async function openMail(id) {
     iframe.contentDocument.open(); iframe.contentDocument.write(html); iframe.contentDocument.close();
     iframe.style.height = '500px';
   } else {
-    body.innerHTML = `<pre style="white-space:pre-wrap;font-family:inherit">${esc(res.mail_text || '(vide)')}</pre>`;
+    body.innerHTML = `<pre style="white-space:pre-wrap;font-family:inherit">${esc(m.text || '(vide)')}</pre>`;
   }
-  emails = emails.map(m => m.mail_id === id ? { ...m, mail_read: '1' } : m);
+  emails = emails.map(e => e.id === id ? { ...e, seen: true } : e);
   renderList();
 }
 
 async function deleteMail() {
   if (!selectedId) return;
-  await gm({ f: 'del_email', 'email_ids[]': selectedId }).catch(() => {});
-  emails = emails.filter(m => m.mail_id !== selectedId);
+  await apiFetch(`/messages/${selectedId}`, 'DELETE').catch(() => {});
+  emails = emails.filter(m => m.id !== selectedId);
   selectedId = null; showDetailEmpty(); renderList();
 }
 
@@ -636,11 +638,11 @@ function showDetailEmpty() {
 async function fireAll() {
   const overlay = document.getElementById('fire-overlay');
   overlay.classList.add('active');
-  await Promise.all(emails.map(m => gm({ f: 'del_email', 'email_ids[]': m.mail_id }).catch(() => {})));
-  await gm({ f: 'forget_me' }).catch(() => {});
+  await Promise.all(emails.map(m => apiFetch(`/messages/${m.id}`, 'DELETE').catch(() => {})));
+  if (accountId) await apiFetch(`/accounts/${accountId}`, 'DELETE').catch(() => {});
   localStorage.removeItem('tempmail');
   clearInterval(pollTimer);
-  sidToken = null; currentAddr = ''; emails = []; selectedId = null; seqNum = 0;
+  token = null; accountId = null; currentAddr = ''; emails = []; selectedId = null;
   await new Promise(r => setTimeout(r, 1800));
   overlay.classList.remove('active');
   await randomAddress();
@@ -654,16 +656,22 @@ function closePrivacy() {
 
 // ── Persistence ───────────────────────────────────────────
 function loadSaved() { try { return JSON.parse(localStorage.getItem('tempmail')); } catch { return null; } }
-function saveAccount() { localStorage.setItem('tempmail', JSON.stringify({ sidToken, address: currentAddr, user: currentUser })); }
+function saveAccount() { localStorage.setItem('tempmail', JSON.stringify({ address: currentAddr, password, user: currentUser })); }
 
-// ── API ───────────────────────────────────────────────────
-async function gm(params) {
-  if (sidToken) params.sid_token = sidToken;
-  const res = await fetch(GM + '?' + new URLSearchParams(params));
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
-  if (data.sid_token) sidToken = data.sid_token;
-  return data;
+// ── API mail.tm ───────────────────────────────────────────
+async function apiFetch(path, method = 'GET', body = null) {
+  const headers = { 'Accept': 'application/json' };
+  if (body) headers['Content-Type'] = 'application/json';
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const opts = { method, headers };
+  if (body) opts.body = JSON.stringify(body);
+  const res = await fetch(API + path, opts);
+  if (method === 'DELETE' && res.status === 204) return null;
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err['hydra:description'] || `HTTP ${res.status}`);
+  }
+  return res.json();
 }
 
 // ── Helpers ───────────────────────────────────────────────

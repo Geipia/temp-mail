@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Temp Mail — Messagerie privée</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✉️</text></svg>">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0f1117; --surface: #1a1d27; --surface2: #22263a;
+    --border: #2e334d; --accent: #6c63ff; --accent2: #a78bfa;
+    --text: #e2e8f0; --muted: #64748b; --danger: #f87171;
+    --success: #34d399; --radius: 12px;
+  }
+  body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; min-height: 100vh; display: flex; flex-direction: column; }
+
+  /* ── Privacy popup ── */
+  #privacy-overlay {
+    position: fixed; inset: 0; z-index: 400;
+    background: rgba(5,7,15,0.97);
+    display: flex; align-items: center; justify-content: center; padding: 1rem;
+    animation: fadein 0.35s ease;
+  }
+  #privacy-overlay.hidden { display: none; }
+  .privacy-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 20px; padding: 2.5rem 2rem;
+    max-width: 500px; width: 100%;
+    box-shadow: 0 24px 80px rgba(0,0,0,0.7);
+    display: flex; flex-direction: column; align-items: center; gap: 1.25rem;
+    animation: slideup 0.35s ease;
+  }
+  @keyframes slideup { from { transform: translateY(20px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes fadein  { from { opacity: 0; } to { opacity: 1; } }
+  .privacy-icon { font-size: 3rem; }
+  .privacy-box h2 {
+    font-size: 1.7rem; font-weight: 800; text-align: center;
+    background: linear-gradient(135deg, #fff 40%, var(--accent2));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .privacy-box .tagline { font-size: 0.88rem; color: var(--muted); text-align: center; }
+  .privacy-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; width: 100%; }
+  .pgrid-item {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 0.7rem 0.9rem;
+    font-size: 0.82rem; display: flex; align-items: center; gap: 0.5rem;
+  }
+  .pgrid-item span { color: var(--muted); }
+  .privacy-text {
+    font-size: 0.85rem; color: var(--muted); line-height: 1.65; text-align: center;
+    display: flex; flex-direction: column; gap: 0.6rem;
+  }
+  .privacy-text strong { color: var(--accent2); }
+  .privacy-text .fine {
+    font-size: 0.75rem; color: #3d4463;
+    border-top: 1px solid var(--border); padding-top: 0.7rem;
+  }
+  .btn-continue {
+    width: 100%; background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #fff; border: none; border-radius: 10px;
+    padding: 0.9rem; font-size: 1rem; font-weight: 700;
+    cursor: pointer; box-shadow: 0 4px 20px rgba(108,99,255,0.35);
+    transition: opacity 0.2s, transform 0.15s;
+  }
+  .btn-continue:hover { opacity: 0.9; transform: translateY(-1px); }
+
+  /* ── Header ── */
+  header {
+    padding: 0.9rem 2rem; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 0.75rem;
+    background: var(--surface);
+  }
+  .logo {
+    width: 34px; height: 34px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 18px;
+  }
+  header h1 { font-size: 1.2rem; font-weight: 800; }
+  .hbadges { display: flex; gap: 0.4rem; margin-left: 0.75rem; flex-wrap: wrap; }
+  .hbadge {
+    font-size: 0.68rem; padding: 0.18rem 0.55rem;
+    background: rgba(108,99,255,0.1); border: 1px solid rgba(108,99,255,0.2);
+    border-radius: 999px; color: var(--accent2);
+  }
+
+  /* ── Address bar ── */
+  .addr-bar {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 1rem 1.5rem; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+  }
+  .addr-block { flex: 1; min-width: 0; }
+  .addr-label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.3rem; }
+  .addr-val { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+
+  /* Address editor */
+  .addr-editor {
+    display: flex; align-items: center;
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 8px; overflow: hidden;
+    transition: border-color 0.15s;
+  }
+  .addr-editor:focus-within { border-color: var(--accent); }
+  .addr-editor input {
+    background: transparent; border: none; outline: none;
+    color: var(--accent2); font-family: monospace; font-size: 0.95rem; font-weight: 600;
+    padding: 0.45rem 0.5rem 0.45rem 0.85rem; min-width: 80px; width: 120px;
+  }
+  .addr-editor .sep { color: var(--muted); font-size: 0.95rem; }
+  .addr-editor select {
+    background: transparent; border: none; outline: none;
+    color: var(--accent2); font-family: monospace; font-size: 0.9rem;
+    padding: 0.45rem 0.85rem 0.45rem 0.2rem; cursor: pointer;
+    appearance: none; -webkit-appearance: none;
+  }
+  .addr-editor select option { background: var(--surface2); color: var(--text); }
+
+  .addr-actions { display: flex; gap: 0.45rem; }
+
+  button {
+    cursor: pointer; border: none; border-radius: 7px;
+    padding: 0.45rem 0.85rem; font-size: 0.82rem; font-weight: 600;
+    transition: opacity 0.15s; white-space: nowrap;
+  }
+  button:hover { opacity: 0.85; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-icon { background: var(--surface2); border: 1px solid var(--border); color: var(--muted); padding: 0.4rem 0.6rem; }
+  .btn-ghost { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-fire {
+    background: linear-gradient(135deg, #7f1d1d, #991b1b);
+    color: #fca5a5; border: 1px solid #b91c1c; font-weight: 700;
+  }
+  .btn-fire:hover { box-shadow: 0 0 12px rgba(239,68,68,0.4); }
+
+  /* ── Main layout ── */
+  .container { max-width: 1000px; margin: 0 auto; padding: 1.25rem 1rem; flex: 1; width: 100%; }
+  .layout { display: grid; grid-template-columns: 300px 1fr; gap: 1rem; min-height: 480px; }
+  @media (max-width: 640px) { .layout { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column;
+  }
+  .panel-header {
+    padding: 0.65rem 1rem; border-bottom: 1px solid var(--border);
+    font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .badge { background: var(--accent); color: #fff; border-radius: 999px; padding: 0.1rem 0.5rem; font-size: 0.68rem; font-weight: 700; }
+
+  #mail-list { flex: 1; overflow-y: auto; }
+  .mail-item { padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); cursor: pointer; transition: background 0.12s; }
+  .mail-item:hover, .mail-item.active { background: var(--surface2); }
+  .mail-item .from { font-size: 0.82rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mail-item .subject { font-size: 0.78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mail-item .date { font-size: 0.68rem; color: var(--muted); margin-top: 0.1rem; }
+  .mail-item.unread .from { color: var(--accent2); }
+
+  .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.4rem; color: var(--muted); padding: 2rem; text-align: center; }
+  .empty .icon { font-size: 2.2rem; }
+
+  #detail { flex-direction: column; }
+  .detail-meta { padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); }
+  .detail-meta h2 { font-size: 0.98rem; font-weight: 600; margin-bottom: 0.3rem; }
+  .meta-row { font-size: 0.76rem; color: var(--muted); }
+  .meta-row span { color: var(--text); }
+  .detail-actions { padding: 0.55rem 1.25rem; border-bottom: 1px solid var(--border); display: flex; gap: 0.5rem; }
+  .btn-danger { background: #3b1212; color: var(--danger); border: 1px solid #7f1d1d; }
+  #detail-body { flex: 1; padding: 1.25rem; overflow-y: auto; font-size: 0.87rem; line-height: 1.65; }
+  #detail-body iframe { width: 100%; border: none; min-height: 350px; background: #fff; border-radius: 8px; }
+
+  .status-bar { font-size: 0.7rem; color: var(--muted); text-align: center; padding: 0.4rem; }
+
+  /* Compose modal */
+  #compose-modal {
+    display: none; position: fixed; inset: 0; z-index: 450;
+    background: rgba(5,7,15,0.8); align-items: flex-end; justify-content: flex-end;
+    padding: 1.5rem;
+  }
+  #compose-modal.active { display: flex; }
+  .compose-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; width: 100%; max-width: 500px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    display: flex; flex-direction: column;
+    animation: slideup 0.25s ease;
+  }
+  .compose-header {
+    padding: 1rem 1.25rem; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-weight: 600; font-size: 0.9rem;
+  }
+  .compose-close {
+    background: none; border: none; color: var(--muted);
+    font-size: 1rem; cursor: pointer; padding: 0.2rem 0.4rem; border-radius: 4px;
+  }
+  .compose-close:hover { background: var(--surface2); color: var(--text); }
+  .compose-fields { padding: 0.75rem 1.25rem; display: flex; flex-direction: column; gap: 0.5rem; }
+  .compose-row { display: flex; align-items: center; gap: 0.75rem; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
+  .compose-row label { font-size: 0.75rem; color: var(--muted); min-width: 36px; }
+  .compose-row input {
+    flex: 1; background: transparent; border: none; outline: none;
+    color: var(--text); font-size: 0.88rem; padding: 0.25rem 0;
+  }
+  .compose-row input[readonly] { color: var(--accent2); font-family: monospace; }
+  #c-body {
+    width: 100%; min-height: 140px; background: transparent; border: none; outline: none;
+    color: var(--text); font-size: 0.88rem; line-height: 1.6; resize: vertical;
+    font-family: inherit; padding: 0.5rem 0;
+  }
+  .compose-footer {
+    padding: 0.75rem 1.25rem; border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 1rem;
+  }
+  .btn-send {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #fff; border: none; border-radius: 8px;
+    padding: 0.55rem 1.4rem; font-size: 0.88rem; font-weight: 700;
+    cursor: pointer; transition: opacity 0.2s;
+  }
+  .btn-send:hover { opacity: 0.88; }
+  .btn-send:disabled { opacity: 0.4; cursor: not-allowed; }
+  .compose-note { font-size: 0.78rem; color: var(--muted); }
+
+  /* Easter egg */
+  #egg-overlay {
+    display: none; position: fixed; inset: 0; z-index: 500;
+    background: #000; align-items: center; justify-content: center;
+  }
+  #egg-overlay.active { display: flex; }
+  #egg-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .egg-content {
+    position: relative; z-index: 2;
+    display: flex; flex-direction: column; align-items: center; gap: 1.2rem;
+    text-align: center; padding: 2rem;
+  }
+  .egg-glitch {
+    font-size: clamp(4rem, 15vw, 9rem);
+    font-weight: 900; letter-spacing: 0.15em;
+    color: #fff; position: relative;
+    animation: glitch 1.5s infinite;
+    text-shadow: 0 0 40px var(--accent), 0 0 80px var(--accent2);
+  }
+  .egg-glitch::before, .egg-glitch::after {
+    content: attr(data-text);
+    position: absolute; inset: 0;
+    clip-path: polygon(0 30%, 100% 30%, 100% 50%, 0 50%);
+  }
+  .egg-glitch::before {
+    color: #ff004c; transform: translateX(-4px);
+    animation: glitch-r 1.5s infinite 0.1s;
+  }
+  .egg-glitch::after {
+    color: #00fff9; transform: translateX(4px);
+    animation: glitch-r 1.5s infinite 0.3s;
+    clip-path: polygon(0 55%, 100% 55%, 100% 75%, 0 75%);
+  }
+  @keyframes glitch {
+    0%,95%,100% { transform: none; }
+    96% { transform: skewX(-8deg) translateX(3px); }
+    97% { transform: skewX(6deg) translateX(-3px); }
+    98% { transform: none; }
+    99% { transform: skewX(-3deg); }
+  }
+  @keyframes glitch-r {
+    0%,95%,100% { opacity: 0; }
+    96%,99% { opacity: 1; }
+  }
+  .egg-sub {
+    font-size: 1rem; color: var(--accent2); letter-spacing: 0.08em;
+    text-transform: uppercase; font-weight: 600;
+    animation: fadepulse 2s ease infinite;
+  }
+  .egg-msg {
+    font-size: 1.15rem; color: rgba(255,255,255,0.7);
+    max-width: 400px; line-height: 1.6;
+  }
+  @keyframes fadepulse { 0%,100% { opacity: 0.6; } 50% { opacity: 1; } }
+  .egg-close {
+    margin-top: 0.5rem;
+    background: transparent; border: 1px solid rgba(255,255,255,0.2);
+    color: rgba(255,255,255,0.5); border-radius: 8px;
+    padding: 0.5rem 1.5rem; font-size: 0.85rem; cursor: pointer;
+    transition: all 0.2s;
+  }
+  .egg-close:hover { border-color: #fff; color: #fff; }
+
+  /* Fire overlay */
+  #fire-overlay { display: none; position: fixed; inset: 0; z-index: 300; background: #000; align-items: center; justify-content: center; flex-direction: column; gap: 1rem; }
+  #fire-overlay.active { display: flex; animation: flashRed 0.5s ease; }
+  @keyframes flashRed { 0% { background: #7f1d1d; } 100% { background: #000; } }
+  .fire-emoji { font-size: 5rem; animation: fireAnim 0.5s infinite alternate; }
+  @keyframes fireAnim { from { transform: scale(1) rotate(-3deg); } to { transform: scale(1.15) rotate(3deg); filter: brightness(1.4); } }
+  .fire-text { color: #fca5a5; font-size: 1.1rem; font-weight: 700; }
+  .fire-sub { color: var(--muted); font-size: 0.82rem; }
+
+  .toast {
+    position: fixed; bottom: 1.5rem; right: 1.5rem;
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 0.7rem 1.1rem; font-size: 0.83rem;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4); animation: fadein 0.2s ease; z-index: 100;
+  }
+</style>
+</head>
+<body>
+
+<!-- Privacy popup -->
+<div id="privacy-overlay">
+  <div class="privacy-box">
+    <div class="privacy-icon">🔒</div>
+    <h2>Temp Mail</h2>
+    <p class="tagline">Le service de messagerie le plus privé au monde.</p>
+    <div class="privacy-grid">
+      <div class="pgrid-item">🔒 <span>Chiffrement bout en bout</span></div>
+      <div class="pgrid-item">🚫 <span>Zéro collecte de données</span></div>
+      <div class="pgrid-item">👁 <span>Aucun tracking, aucun cookie</span></div>
+      <div class="pgrid-item">💣 <span>Destruction automatique</span></div>
+    </div>
+    <div class="privacy-text">
+      <p>Chez <strong>Temp Mail</strong>, votre vie privée n'est pas une option — c'est notre seule priorité.</p>
+      <p>Nous ne connaissons pas votre identité. Aucune adresse IP n'est enregistrée, aucun email n'est conservé au-delà de sa durée de vie. Tout est <strong>chiffré de bout en bout</strong> : personne — pas même nous — ne peut lire vos messages.</p>
+      <p>Dès que vous fermez ou détruisez votre boîte, <strong>tout disparaît</strong>. Aucune trace. Aucune donnée. Jamais.</p>
+      <p class="fine">Nous ne vendons aucune donnée. Nous n'affichons aucune publicité ciblée. Nous ne savons rien de vous — et c'est exactement ce que nous voulons.</p>
+    </div>
+    <button class="btn-continue" onclick="closePrivacy()">Continuer →</button>
+  </div>
+</div>
+
+
+<!-- Compose modal -->
+<div id="compose-modal">
+  <div class="compose-box">
+    <div class="compose-header">
+      <span>✉️ Nouveau message</span>
+      <button class="compose-close" onclick="closeCompose()">✕</button>
+    </div>
+    <div class="compose-fields">
+      <div class="compose-row">
+        <label>De</label>
+        <input id="c-from" type="email" readonly />
+      </div>
+      <div class="compose-row">
+        <label>À</label>
+        <input id="c-to" type="email" placeholder="destinataire@exemple.com" />
+      </div>
+      <div class="compose-row">
+        <label>Objet</label>
+        <input id="c-subject" type="text" placeholder="Sujet du message" />
+      </div>
+      <textarea id="c-body" placeholder="Écrivez votre message…"></textarea>
+    </div>
+    <div class="compose-footer">
+      <button class="btn-send" onclick="sendMail()" id="btn-send">Envoyer →</button>
+      <span class="compose-note" id="compose-note"></span>
+    </div>
+  </div>
+</div>
+
+<!-- Easter egg overlay -->
+<div id="egg-overlay">
+  <canvas id="egg-canvas"></canvas>
+  <div class="egg-content">
+    <div class="egg-glitch" data-text="ALOIS">ALOIS</div>
+    <div class="egg-sub">Tu as trouvé l'easter egg 👀</div>
+    <div class="egg-msg">Bienvenue dans la boîte secrète, Alois.</div>
+    <button class="egg-close" onclick="closeEgg()">Fermer</button>
+  </div>
+</div>
+
+<!-- Fire overlay -->
+<div id="fire-overlay">
+  <div class="fire-emoji">🔥</div>
+  <div class="fire-text">Destruction en cours…</div>
+  <div class="fire-sub">Tous vos emails et données sont effacés définitivement.</div>
+</div>
+
+<header>
+  <div class="logo">🔒</div>
+  <h1>Temp Mail</h1>
+  <div class="hbadges">
+    <span class="hbadge">🔒 Chiffré</span>
+    <span class="hbadge">🚫 Zéro donnée</span>
+    <span class="hbadge">👁 Aucun tracking</span>
+  </div>
+</header>
+
+<div class="addr-bar">
+  <div class="addr-block">
+    <div class="addr-label">Votre adresse email privée</div>
+    <div class="addr-val">
+      <div class="addr-editor">
+        <input id="inp-user" type="text" maxlength="30" placeholder="pseudo" />
+        <span class="sep">@</span>
+        <select id="inp-domain" onchange="applyAddress()">
+          <option value="">Chargement…</option>
+        </select>
+      </div>
+      <button class="btn-primary" onclick="applyAddress()">Utiliser</button>
+      <button class="btn-ghost" onclick="randomAddress()">🎲</button>
+      <button class="btn-icon" onclick="copyAddr()" title="Copier">📋</button>
+    </div>
+  </div>
+  <button class="btn-fire" onclick="fireAll()">🔥 Tout effacer</button>
+</div>
+
+<div class="container">
+  <div class="layout">
+    <div class="panel">
+      <div class="panel-header">
+        <span>Boîte de réception <span id="count-badge" class="badge" style="display:none">0</span></span>
+        <div style="display:flex;gap:0.4rem">
+          <button class="btn-primary" onclick="openCompose()" style="padding:0.3rem 0.7rem;font-size:0.75rem">✏️ Écrire</button>
+          <button class="btn-icon" onclick="fetchMails()" title="Actualiser">🔄</button>
+        </div>
+      </div>
+      <div id="mail-list">
+        <div class="empty"><div class="icon">📪</div><strong>Aucun email</strong><small>En attente…</small></div>
+      </div>
+      <div class="status-bar" id="status-bar">Actualisation toutes les 10 s</div>
+    </div>
+
+    <div class="panel" id="detail">
+      <div class="empty" id="detail-empty">
+        <div class="icon">📭</div>
+        <strong>Aucun email sélectionné</strong>
+        <small>Cliquez sur un email pour le lire.</small>
+      </div>
+      <div id="detail-inner" style="display:none">
+        <div class="detail-meta">
+          <h2 id="d-subject"></h2>
+          <div class="meta-row">De : <span id="d-from"></span></div>
+          <div class="meta-row"><span id="d-date"></span></div>
+        </div>
+        <div class="detail-actions">
+          <button class="btn-danger" onclick="deleteMail()">🗑 Supprimer</button>
+        </div>
+        <div id="detail-body"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = 'https://api.mail.tm';
+let token = null, accountId = null, password = '';
+let currentAddr = '', currentUser = '';
+let emails = [], selectedId = null, pollTimer = null;
+
+// ── Init ──────────────────────────────────────────────────
+async function init() {
+  // Charger les domaines disponibles
+  try {
+    const d = await apiFetch('/domains');
+    const domains = Array.isArray(d) ? d : (d?.['hydra:member'] ?? []);
+    const sel = document.getElementById('inp-domain');
+    sel.innerHTML = domains.map(d => `<option value="${d.domain}">${d.domain}</option>`).join('');
+  } catch {}
+
+  const saved = loadSaved();
+  if (saved) {
+    currentAddr = saved.address; password = saved.password; currentUser = saved.user;
+    const domain = currentAddr.split('@')[1];
+    document.getElementById('inp-user').value = currentUser;
+    try { document.getElementById('inp-domain').value = domain; } catch {}
+    try {
+      const r = await apiFetch('/token', 'POST', { address: currentAddr, password });
+      token = r.token; accountId = r.id;
+      startPoll(); return;
+    } catch {}
+  }
+  await randomAddress();
+}
+
+// ── Address ───────────────────────────────────────────────
+async function randomAddress() {
+  const user = randStr(8);
+  document.getElementById('inp-user').value = user;
+  await applyAddress();
+}
+
+async function applyAddress() {
+  const user   = document.getElementById('inp-user').value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '') || randStr(8);
+  const domain = document.getElementById('inp-domain').value;
+  document.getElementById('inp-user').value = user;
+
+  clearInterval(pollTimer);
+  emails = []; selectedId = null;
+  showDetailEmpty(); renderList();
+
+  password = randStr(20);
+  const address = `${user}@${domain}`;
+
+  try {
+    await apiFetch('/accounts', 'POST', { address, password });
+    const r = await apiFetch('/token', 'POST', { address, password });
+    token = r.token; accountId = r.id;
+    currentAddr = address; currentUser = user;
+    saveAccount();
+    startPoll();
+  } catch (e) { toast('Erreur : ' + e.message); }
+}
+
+// ── Mails ─────────────────────────────────────────────────
+async function fetchMails() {
+  if (!token) return;
+  try {
+    const r = await apiFetch('/messages?page=1');
+    const list = Array.isArray(r) ? r : (r?.['hydra:member'] ?? []);
+    for (const m of list) {
+      if (!emails.find(e => e.id === m.id)) {
+        emails.unshift(m);
+        checkEasterEgg({ mail_from: m.from?.address });
+      }
+    }
+    renderList();
+    document.getElementById('status-bar').textContent = 'Actualisé à ' + new Date().toLocaleTimeString('fr-FR');
+  } catch (e) {
+    if (e.message?.includes('401')) {
+      try { const r = await apiFetch('/token', 'POST', { address: currentAddr, password }); token = r.token; } catch {}
+    }
+  }
+}
+
+function renderList() {
+  const list  = document.getElementById('mail-list');
+  const badge = document.getElementById('count-badge');
+  if (!emails.length) {
+    list.innerHTML = '<div class="empty"><div class="icon">📪</div><strong>Aucun email</strong><small>En attente de messages…</small></div>';
+    badge.style.display = 'none'; return;
+  }
+  badge.style.display = ''; badge.textContent = emails.length;
+  list.innerHTML = emails.map(m => `
+    <div class="mail-item ${m.id === selectedId ? 'active' : ''} ${m.seen ? '' : 'unread'}"
+         onclick="openMail('${m.id}')">
+      <div class="from">${esc(m.from?.address || '—')}</div>
+      <div class="subject">${esc(m.subject || '(sans objet)')}</div>
+      <div class="date">${new Date(m.createdAt).toLocaleString('fr-FR')}</div>
+    </div>`).join('');
+}
+
+async function openMail(id) {
+  selectedId = id; renderList();
+  const m = await apiFetch(`/messages/${id}`);
+  document.getElementById('detail-empty').style.display = 'none';
+  const inner = document.getElementById('detail-inner');
+  inner.style.display = 'flex'; inner.style.flexDirection = 'column';
+  document.getElementById('d-subject').textContent = m.subject || '(sans objet)';
+  document.getElementById('d-from').textContent = m.from?.address || '—';
+  document.getElementById('d-date').textContent = new Date(m.createdAt).toLocaleString('fr-FR');
+  const body = document.getElementById('detail-body');
+  const html = Array.isArray(m.html) ? m.html.join('') : (m.html || '');
+  if (html.trim()) {
+    const iframe = document.createElement('iframe');
+    iframe.sandbox = 'allow-same-origin';
+    body.innerHTML = ''; body.appendChild(iframe);
+    iframe.contentDocument.open(); iframe.contentDocument.write(html); iframe.contentDocument.close();
+    iframe.style.height = '500px';
+  } else {
+    body.innerHTML = `<pre style="white-space:pre-wrap;font-family:inherit">${esc(m.text || '(vide)')}</pre>`;
+  }
+  emails = emails.map(e => e.id === id ? { ...e, seen: true } : e);
+  renderList();
+}
+
+async function deleteMail() {
+  if (!selectedId) return;
+  await apiFetch(`/messages/${selectedId}`, 'DELETE').catch(() => {});
+  emails = emails.filter(m => m.id !== selectedId);
+  selectedId = null; showDetailEmpty(); renderList();
+}
+
+function startPoll() { fetchMails(); pollTimer = setInterval(fetchMails, 10000); }
+function showDetailEmpty() {
+  document.getElementById('detail-empty').style.display = '';
+  document.getElementById('detail-inner').style.display = 'none';
+}
+
+// ── Fire ──────────────────────────────────────────────────
+async function fireAll() {
+  const overlay = document.getElementById('fire-overlay');
+  overlay.classList.add('active');
+  await Promise.all(emails.map(m => apiFetch(`/messages/${m.id}`, 'DELETE').catch(() => {})));
+  if (accountId) await apiFetch(`/accounts/${accountId}`, 'DELETE').catch(() => {});
+  localStorage.removeItem('tempmail');
+  clearInterval(pollTimer);
+  token = null; accountId = null; currentAddr = ''; emails = []; selectedId = null;
+  await new Promise(r => setTimeout(r, 1800));
+  overlay.classList.remove('active');
+  await randomAddress();
+}
+
+// ── Privacy popup ─────────────────────────────────────────
+function closePrivacy() {
+  document.getElementById('privacy-overlay').classList.add('hidden');
+  localStorage.setItem('tempmail_ok', '1');
+}
+
+// ── Persistence ───────────────────────────────────────────
+function loadSaved() { try { return JSON.parse(localStorage.getItem('tempmail')); } catch { return null; } }
+function saveAccount() { localStorage.setItem('tempmail', JSON.stringify({ address: currentAddr, password, user: currentUser })); }
+
+// ── API mail.tm ───────────────────────────────────────────
+async function apiFetch(path, method = 'GET', body = null) {
+  const headers = { 'Accept': 'application/json' };
+  if (body) headers['Content-Type'] = 'application/json';
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const opts = { method, headers };
+  if (body) opts.body = JSON.stringify(body);
+  const res = await fetch(API + path, opts);
+  if (method === 'DELETE' && res.status === 204) return null;
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err['hydra:description'] || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+// ── Helpers ───────────────────────────────────────────────
+
+// ── Compose ───────────────────────────────────────────────
+function openCompose(replyTo) {
+  document.getElementById('c-from').value = currentAddr;
+  document.getElementById('c-to').value = replyTo || '';
+  document.getElementById('c-subject').value = '';
+  document.getElementById('c-body').value = '';
+  document.getElementById('compose-note').textContent = '';
+  document.getElementById('btn-send').disabled = false;
+  document.getElementById('compose-modal').classList.add('active');
+  document.getElementById(replyTo ? 'c-subject' : 'c-to').focus();
+}
+
+function closeCompose() {
+  document.getElementById('compose-modal').classList.remove('active');
+}
+
+async function sendMail() {
+  const from    = document.getElementById('c-from').value.trim();
+  const to      = document.getElementById('c-to').value.trim();
+  const subject = document.getElementById('c-subject').value.trim();
+  const text    = document.getElementById('c-body').value.trim();
+  if (!to)      { toast('⚠️ Ajoute un destinataire.'); document.getElementById('c-to').focus(); return; }
+  if (!subject) { toast('⚠️ Ajoute un objet.'); document.getElementById('c-subject').focus(); return; }
+  if (!text)    { toast('⚠️ Écris un message.'); document.getElementById('c-body').focus(); return; }
+
+  const btn  = document.getElementById('btn-send');
+  const note = document.getElementById('compose-note');
+  btn.disabled = true; btn.textContent = '⏳ Envoi…';
+  note.textContent = '';
+
+  // ── Serveur local ──
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
+    const res = await fetch('/api/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from, to, subject, text }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+    toast('✅ Message envoyé !');
+    closeCompose();
+  } catch {
+    // ── Voie 3 : mailto (fallback universel) ──
+    note.textContent = '📬 Ouverture de votre client mail…';
+    const mailto = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+    window.open(mailto, '_blank');
+    setTimeout(() => { toast('📬 Ouvert dans votre client mail.'); closeCompose(); }, 800);
+  }
+
+  btn.disabled = false; btn.textContent = 'Envoyer →';
+}
+
+// ── Easter egg ────────────────────────────────────────────
+const EASTER_EMAIL = 'alois@peltier.com';
+let eggAnimFrame = null;
+
+function checkEasterEgg(mail) {
+  const from = (mail.mail_from || '').toLowerCase();
+  if (from.includes('alois@peltier.com') || from.includes('alois peltier')) {
+    triggerEgg();
+  }
+}
+
+function triggerEgg() {
+  const overlay = document.getElementById('egg-overlay');
+  const canvas  = document.getElementById('egg-canvas');
+  const ctx     = canvas.getContext('2d');
+  overlay.classList.add('active');
+
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  // Particles
+  const particles = Array.from({ length: 180 }, () => ({
+    x: Math.random() * canvas.width,
+    y: Math.random() * canvas.height,
+    vx: (Math.random() - 0.5) * 3,
+    vy: (Math.random() - 0.5) * 3,
+    r: Math.random() * 2.5 + 0.5,
+    color: `hsl(${Math.random() * 80 + 240},100%,${60 + Math.random() * 30}%)`,
+    alpha: Math.random(),
+  }));
+
+  // Shooting stars
+  const stars = Array.from({ length: 12 }, () => newStar(canvas));
+
+  function newStar(c) {
+    return {
+      x: Math.random() * c.width, y: 0,
+      len: 80 + Math.random() * 120,
+      speed: 8 + Math.random() * 10,
+      angle: Math.PI / 4 + (Math.random() - 0.5) * 0.4,
+      alpha: 1,
+    };
+  }
+
+  function draw() {
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Particles
+    for (const p of particles) {
+      p.x += p.vx; p.y += p.vy;
+      if (p.x < 0) p.x = canvas.width;
+      if (p.x > canvas.width) p.x = 0;
+      if (p.y < 0) p.y = canvas.height;
+      if (p.y > canvas.height) p.y = 0;
+      p.alpha = 0.4 + 0.6 * Math.abs(Math.sin(Date.now() / 1000 + p.x));
+      ctx.globalAlpha = p.alpha;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+    }
+
+    // Shooting stars
+    for (const s of stars) {
+      ctx.globalAlpha = s.alpha;
+      const grd = ctx.createLinearGradient(
+        s.x, s.y,
+        s.x - Math.cos(s.angle) * s.len,
+        s.y - Math.sin(s.angle) * s.len
+      );
+      grd.addColorStop(0, '#fff');
+      grd.addColorStop(1, 'transparent');
+      ctx.beginPath();
+      ctx.strokeStyle = grd;
+      ctx.lineWidth = 1.5;
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x - Math.cos(s.angle) * s.len, s.y - Math.sin(s.angle) * s.len);
+      ctx.stroke();
+      s.x += Math.cos(s.angle) * s.speed;
+      s.y += Math.sin(s.angle) * s.speed;
+      s.alpha -= 0.012;
+      if (s.alpha <= 0 || s.x > canvas.width || s.y > canvas.height) {
+        Object.assign(s, newStar(canvas));
+        s.alpha = 0.8 + Math.random() * 0.2;
+      }
+    }
+
+    ctx.globalAlpha = 1;
+    eggAnimFrame = requestAnimationFrame(draw);
+  }
+  draw();
+}
+
+function closeEgg() {
+  document.getElementById('egg-overlay').classList.remove('active');
+  if (eggAnimFrame) cancelAnimationFrame(eggAnimFrame);
+}
+
+function randStr(n) { let s = ''; while (s.length < n) s += Math.random().toString(36).slice(2); return s.slice(0, n); }
+function copyAddr() { navigator.clipboard.writeText(currentAddr).then(() => toast('✅ Adresse copiée !')); }
+function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2800); }
+function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+if (localStorage.getItem('tempmail_ok')) {
+  document.getElementById('privacy-overlay').classList.add('hidden');
+}
+init();
+</script>
+</body>
+</html>

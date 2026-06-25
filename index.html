@@ -172,6 +172,57 @@
 
   .status-bar { font-size: 0.7rem; color: var(--muted); text-align: center; padding: 0.4rem; }
 
+  /* Compose modal */
+  #compose-modal {
+    display: none; position: fixed; inset: 0; z-index: 450;
+    background: rgba(5,7,15,0.8); align-items: flex-end; justify-content: flex-end;
+    padding: 1.5rem;
+  }
+  #compose-modal.active { display: flex; }
+  .compose-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; width: 100%; max-width: 500px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    display: flex; flex-direction: column;
+    animation: slideup 0.25s ease;
+  }
+  .compose-header {
+    padding: 1rem 1.25rem; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-weight: 600; font-size: 0.9rem;
+  }
+  .compose-close {
+    background: none; border: none; color: var(--muted);
+    font-size: 1rem; cursor: pointer; padding: 0.2rem 0.4rem; border-radius: 4px;
+  }
+  .compose-close:hover { background: var(--surface2); color: var(--text); }
+  .compose-fields { padding: 0.75rem 1.25rem; display: flex; flex-direction: column; gap: 0.5rem; }
+  .compose-row { display: flex; align-items: center; gap: 0.75rem; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
+  .compose-row label { font-size: 0.75rem; color: var(--muted); min-width: 36px; }
+  .compose-row input {
+    flex: 1; background: transparent; border: none; outline: none;
+    color: var(--text); font-size: 0.88rem; padding: 0.25rem 0;
+  }
+  .compose-row input[readonly] { color: var(--accent2); font-family: monospace; }
+  #c-body {
+    width: 100%; min-height: 140px; background: transparent; border: none; outline: none;
+    color: var(--text); font-size: 0.88rem; line-height: 1.6; resize: vertical;
+    font-family: inherit; padding: 0.5rem 0;
+  }
+  .compose-footer {
+    padding: 0.75rem 1.25rem; border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 1rem;
+  }
+  .btn-send {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #fff; border: none; border-radius: 8px;
+    padding: 0.55rem 1.4rem; font-size: 0.88rem; font-weight: 700;
+    cursor: pointer; transition: opacity 0.2s;
+  }
+  .btn-send:hover { opacity: 0.88; }
+  .btn-send:disabled { opacity: 0.4; cursor: not-allowed; }
+  .compose-note { font-size: 0.78rem; color: var(--muted); }
+
   /* Easter egg */
   #egg-overlay {
     display: none; position: fixed; inset: 0; z-index: 500;
@@ -276,6 +327,35 @@
   </div>
 </div>
 
+<!-- Compose modal -->
+<div id="compose-modal">
+  <div class="compose-box">
+    <div class="compose-header">
+      <span>✉️ Nouveau message</span>
+      <button class="compose-close" onclick="closeCompose()">✕</button>
+    </div>
+    <div class="compose-fields">
+      <div class="compose-row">
+        <label>De</label>
+        <input id="c-from" type="email" readonly />
+      </div>
+      <div class="compose-row">
+        <label>À</label>
+        <input id="c-to" type="email" placeholder="destinataire@exemple.com" />
+      </div>
+      <div class="compose-row">
+        <label>Objet</label>
+        <input id="c-subject" type="text" placeholder="Sujet du message" />
+      </div>
+      <textarea id="c-body" placeholder="Écrivez votre message…"></textarea>
+    </div>
+    <div class="compose-footer">
+      <button class="btn-send" onclick="sendMail()" id="btn-send">Envoyer →</button>
+      <span class="compose-note" id="compose-note"></span>
+    </div>
+  </div>
+</div>
+
 <!-- Easter egg overlay -->
 <div id="egg-overlay">
   <canvas id="egg-canvas"></canvas>
@@ -333,7 +413,10 @@
     <div class="panel">
       <div class="panel-header">
         <span>Boîte de réception <span id="count-badge" class="badge" style="display:none">0</span></span>
-        <button class="btn-icon" onclick="fetchMails()" title="Actualiser">🔄</button>
+        <div style="display:flex;gap:0.4rem">
+          <button class="btn-primary" onclick="openCompose()" style="padding:0.3rem 0.7rem;font-size:0.75rem">✏️ Écrire</button>
+          <button class="btn-icon" onclick="fetchMails()" title="Actualiser">🔄</button>
+        </div>
       </div>
       <div id="mail-list">
         <div class="empty"><div class="icon">📪</div><strong>Aucun email</strong><small>En attente…</small></div>
@@ -525,6 +608,54 @@ async function gm(params) {
 }
 
 // ── Helpers ───────────────────────────────────────────────
+// ── Compose ───────────────────────────────────────────────
+function openCompose(replyTo) {
+  document.getElementById('c-from').value = currentAddr;
+  document.getElementById('c-to').value = replyTo || '';
+  document.getElementById('c-subject').value = '';
+  document.getElementById('c-body').value = '';
+  document.getElementById('compose-note').textContent = '';
+  document.getElementById('btn-send').disabled = false;
+  document.getElementById('compose-modal').classList.add('active');
+  document.getElementById(replyTo ? 'c-subject' : 'c-to').focus();
+}
+
+function closeCompose() {
+  document.getElementById('compose-modal').classList.remove('active');
+}
+
+async function sendMail() {
+  const from    = document.getElementById('c-from').value.trim();
+  const to      = document.getElementById('c-to').value.trim();
+  const subject = document.getElementById('c-subject').value.trim();
+  const text    = document.getElementById('c-body').value.trim();
+  if (!to || !subject || !text) { toast('Remplis tous les champs.'); return; }
+
+  const btn  = document.getElementById('btn-send');
+  const note = document.getElementById('compose-note');
+  btn.disabled = true; btn.textContent = 'Envoi…';
+
+  try {
+    const res = await fetch('/api/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from, to, subject, text }),
+    });
+    if (!res.ok) {
+      const e = await res.json();
+      throw new Error(e.error || 'Erreur serveur');
+    }
+    toast('✅ Message envoyé !');
+    closeCompose();
+  } catch (e) {
+    // Fallback: mailto si le serveur local n'est pas dispo (GitHub Pages)
+    note.textContent = 'Serveur indisponible — ouverture de votre client mail.';
+    const mailto = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+    window.location.href = mailto;
+    btn.disabled = false; btn.textContent = 'Envoyer →';
+  }
+}
+
 // ── Easter egg ────────────────────────────────────────────
 const EASTER_EMAIL = 'alois@peltier.com';
 let eggAnimFrame = null;

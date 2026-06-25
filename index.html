@@ -629,31 +629,45 @@ async function sendMail() {
   const to      = document.getElementById('c-to').value.trim();
   const subject = document.getElementById('c-subject').value.trim();
   const text    = document.getElementById('c-body').value.trim();
-  if (!to || !subject || !text) { toast('Remplis tous les champs.'); return; }
+  if (!to)      { toast('⚠️ Ajoute un destinataire.'); document.getElementById('c-to').focus(); return; }
+  if (!subject) { toast('⚠️ Ajoute un objet.'); document.getElementById('c-subject').focus(); return; }
+  if (!text)    { toast('⚠️ Écris un message.'); document.getElementById('c-body').focus(); return; }
 
   const btn  = document.getElementById('btn-send');
   const note = document.getElementById('compose-note');
-  btn.disabled = true; btn.textContent = 'Envoi…';
+  btn.disabled = true; btn.textContent = '⏳ Envoi…';
+  note.textContent = '';
+
+  const mailto = `mailto:${to}?from=${encodeURIComponent(from)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
 
   try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
     const res = await fetch('/api/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ from, to, subject, text }),
+      signal: controller.signal,
     });
+    clearTimeout(timeout);
+
     if (!res.ok) {
-      const e = await res.json();
-      throw new Error(e.error || 'Erreur serveur');
+      const e = await res.json().catch(() => ({}));
+      throw new Error(e.error || `Erreur ${res.status}`);
     }
     toast('✅ Message envoyé !');
     closeCompose();
   } catch (e) {
-    // Fallback: mailto si le serveur local n'est pas dispo (GitHub Pages)
-    note.textContent = 'Serveur indisponible — ouverture de votre client mail.';
-    const mailto = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
-    window.location.href = mailto;
-    btn.disabled = false; btn.textContent = 'Envoyer →';
+    // Serveur local indisponible (GitHub Pages ou serveur arrêté) → mailto
+    note.textContent = '📬 Ouverture de votre client mail…';
+    window.open(mailto, '_blank');
+    setTimeout(() => {
+      toast('📬 Message ouvert dans votre client mail.');
+      closeCompose();
+    }, 800);
   }
+
+  btn.disabled = false; btn.textContent = 'Envoyer →';
 }
 
 // ── Easter egg ────────────────────────────────────────────
